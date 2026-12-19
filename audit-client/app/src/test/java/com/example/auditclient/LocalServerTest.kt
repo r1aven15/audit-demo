@@ -11,6 +11,7 @@ import java.net.URL
 class LocalServerTest {
 
     private lateinit var server: LocalServer
+    private val executed = mutableListOf<String>()
 
     @Before
     fun setUp() {
@@ -18,7 +19,11 @@ class LocalServerTest {
             requestedPort = 0,
             token = "test-token-123",
             pageHtml = "<html><body>remote page</body></html>",
-            reportJson = { """{"device":"Test Phone","battery":42,"apps":[]}""" }
+            reportJson = { """{"device":"Test Phone","battery":42,"apps":[]}""" },
+            onCommand = { command ->
+                executed.add(command)
+                if (command == "vibrate") null else null
+            }
         )
         server.start()
     }
@@ -82,7 +87,7 @@ class LocalServerTest {
     }
 
     @Test
-    fun postCommandIsQueuedAndDrained() {
+    fun postCommandIsExecutedImmediately() {
         val (code, body, _) = call(
             "/command",
             method = "POST",
@@ -90,16 +95,41 @@ class LocalServerTest {
             body = """{"command":"vibrate"}"""
         )
         assertEquals(200, code)
-        assertTrue(body.contains("\"queued\":\"vibrate\""))
-        assertEquals(listOf("vibrate"), server.drainCommands())
-        assertEquals(emptyList<String>(), server.drainCommands())
+        assertTrue(body.contains("\"command\":\"vibrate\""))
+        assertTrue(body.contains("\"executed\":true"))
+        assertEquals(listOf("vibrate"), executed)
     }
 
     @Test
     fun getCommandWorksForBrowser() {
-        val (code, _, _) = call("/command?command=ping&t=test-token-123")
+        val (code, body, _) = call("/command?command=ping&t=test-token-123")
         assertEquals(200, code)
-        assertEquals(listOf("ping"), server.drainCommands())
+        assertTrue(body.contains("\"executed\":true"))
+        assertEquals(listOf("ping"), executed)
+    }
+
+    @Test
+    fun failureIsReportedToRemote() {
+        val failing = LocalServer(
+            requestedPort = 0,
+            token = "test-token-123",
+            pageHtml = "<html></html>",
+            reportJson = { "{}" },
+            onCommand = { "в телефоне нет вибромотора" }
+        )
+        failing.start()
+        try {
+            val connection = URL("http://127.0.0.1:${failing.port}/command?command=vibrate&t=test-token-123")
+                .openConnection() as HttpURLConnection
+            connection.connectTimeout = 3000
+            connection.readTimeout = 3000
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            assertEquals(200, connection.responseCode)
+            assertTrue(body.contains("\"executed\":false"))
+            assertTrue(body.contains("нет вибромотора"))
+        } finally {
+            failing.close()
+        }
     }
 
     @Test
@@ -112,14 +142,14 @@ class LocalServerTest {
         )
         assertEquals(400, code)
         assertTrue(body.contains("unknown command"))
-        assertEquals(emptyList<String>(), server.drainCommands())
+        assertEquals(emptyList<String>(), executed)
     }
 
     @Test
     fun commandRequiresToken() {
         val (code, _, _) = call("/command", method = "POST", body = """{"command":"ping"}""")
         assertEquals(401, code)
-        assertEquals(emptyList<String>(), server.drainCommands())
+        assertEquals(emptyList<String>(), executed)
     }
 
     @Test
@@ -145,7 +175,8 @@ class LocalServerTest {
             requestedPort = 0,
             token = "test-token-123",
             pageHtml = html,
-            reportJson = { """{"device":"Test Phone","battery":42,"apps":[]}""" }
+            reportJson = { """{"device":"Test Phone","battery":42,"apps":[]}""" },
+            onCommand = { null }
         )
         realServer.start()
         try {

@@ -75,6 +75,13 @@
             android:layout_marginTop="6dp"
             android:textSize="12sp" />
 
+        <Button
+            android:id="@+id/btnTestVibrate"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/btn_test_vibrate" />
+
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
@@ -116,6 +123,21 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="@string/btn_usage_access" />
+
+        <Button
+            android:id="@+id/btnAppSettings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/btn_app_settings" />
+
+        <TextView
+            android:id="@+id/tvHowTo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="@string/howto"
+            android:textSize="12sp" />
 
         <Button
             android:id="@+id/btnStart"

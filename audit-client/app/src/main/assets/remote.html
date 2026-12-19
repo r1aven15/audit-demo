@@ -160,7 +160,12 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ command: name })
     }).then(function (data) {
-      setStatus('Команда «' + name + '» в очереди: ' + data.pending, 'ok', $('status2'));
+      if (data.executed) {
+        setStatus('«' + name + '» выполнено', 'ok', $('status2'));
+      } else {
+        setStatus('Не выполнено: ' + (data.error || 'причина неизвестна') +
+          ' (проверьте беззвучный режим и вибрацию в настройках телефона)', 'err', $('status2'));
+      }
     }).catch(function (e) {
       setStatus('Ошибка: ' + e.message, 'err', $('status2'));
     });

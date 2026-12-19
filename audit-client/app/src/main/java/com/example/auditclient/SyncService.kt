@@ -7,11 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.os.Build
 import android.os.IBinder
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -105,8 +101,6 @@ class SyncService : Service() {
     private suspend fun runLoop() {
         var lastSync = 0L
         while (currentCoroutineContext().isActive) {
-            localServer?.drainCommands()?.forEach { handleCommand(it) }
-
             val external = Config.serverUrl(this)
             val now = System.currentTimeMillis()
             if (external.isNotBlank() && now - lastSync >= SYNC_INTERVAL_MS) {
@@ -134,6 +128,7 @@ class SyncService : Service() {
                 token = Config.token(this),
                 pageHtml = page,
                 reportJson = { Collector.collect(this).toString() },
+                onCommand = { handleCommand(it) },
                 logger = { Log.i(TAG, "http: $it") }
             )
             try {
@@ -193,7 +188,7 @@ class SyncService : Service() {
         manager.createNotificationChannel(channel)
     }
 
-    private fun buildNotification(): Notification {
+    private fun buildNotification(status: String? = null): Notification {
         val openApp = PendingIntent.getActivity(
             this,
             0,
@@ -210,7 +205,7 @@ class SyncService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("Аудит безопасности активен")
-            .setContentText("Адрес для второго телефона — в приложении")
+            .setContentText(status ?: "Адрес для второго телефона — в приложении")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openApp)
@@ -219,26 +214,23 @@ class SyncService : Service() {
             .build()
     }
 
-    private fun handleCommand(command: String) {
-        when (command) {
-            "vibrate" -> {
-                Log.i(TAG, "command: vibrate")
-                vibrate()
-            }
-            "ping" -> Log.i(TAG, "command: ping")
-            else -> Log.w(TAG, "unknown command: $command")
+    private fun handleCommand(command: String): String? {
+        val error = when (command) {
+            "vibrate" -> VibrationHelper.buzz(this)
+            "ping" -> null
+            else -> "unknown command"
         }
+        Log.i(TAG, "command $command -> ${error ?: "ok"}")
+        notifyStatus(
+            "С пульта: $command — " + (error?.let { "ошибка: $it" } ?: "выполнено")
+        )
+        return error
     }
 
-    private fun vibrate() {
-        val effect = VibrationEffect.createOneShot(1000L, VibrationEffect.DEFAULT_AMPLITUDE)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val manager = getSystemService(VibratorManager::class.java)
-            manager?.defaultVibrator?.vibrate(effect)
-        } else {
-            @Suppress("DEPRECATION")
-            val vibrator = getSystemService(VIBRATOR_SERVICE) as? Vibrator
-            vibrator?.vibrate(effect)
+    private fun notifyStatus(text: String) {
+        runCatching {
+            getSystemService(NotificationManager::class.java)
+                .notify(NOTIFICATION_ID, buildNotification(text))
         }
     }
 }

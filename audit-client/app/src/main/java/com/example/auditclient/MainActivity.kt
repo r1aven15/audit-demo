@@ -1,13 +1,16 @@
 package com.example.auditclient
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Log
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
@@ -68,14 +71,14 @@ class MainActivity : AppCompatActivity() {
         etToken.setText(Config.token(this))
 
         findViewById<Button>(R.id.btnCheck).setOnClickListener { runSelfTest() }
+        findViewById<Button>(R.id.btnTestVibrate).setOnClickListener { testVibration() }
         findViewById<Button>(R.id.btnNotifications).setOnClickListener {
             requestNotificationPermission()
         }
-        findViewById<Button>(R.id.btnNotifAccess).setOnClickListener {
-            openSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-        }
-        findViewById<Button>(R.id.btnUsageAccess).setOnClickListener {
-            openSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+        findViewById<Button>(R.id.btnNotifAccess).setOnClickListener { openNotificationAccess() }
+        findViewById<Button>(R.id.btnUsageAccess).setOnClickListener { openUsageAccess() }
+        findViewById<Button>(R.id.btnAppSettings).setOnClickListener {
+            startFirstAvailable(listOf(appDetailsIntent()))
         }
         findViewById<Button>(R.id.btnStart).setOnClickListener { startAudit() }
         findViewById<Button>(R.id.btnStop).setOnClickListener { stopAudit() }
@@ -238,12 +241,54 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openSettings(action: String) {
-        try {
-            startActivity(Intent(action))
-        } catch (e: Exception) {
-            Toast.makeText(this, "Не удалось открыть настройки: ${e.message}", Toast.LENGTH_LONG)
-                .show()
+    private fun testVibration() {
+        val error = VibrationHelper.buzz(this)
+        tvCheck.text = if (error == null) {
+            "Вибрация сработала. Если её не чувствуете — проверьте беззвучный режим и «Вибрация при звонке»."
+        } else {
+            "Вибрация не сработала: $error"
         }
+    }
+
+    private fun openNotificationAccess() {
+        val component = ComponentName(this, NotifListener::class.java)
+        val candidates = mutableListOf<Intent>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            candidates.add(
+                Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                    .putExtra(
+                        Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                        component.flattenToString()
+                    )
+            )
+        }
+        candidates.add(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        candidates.add(appDetailsIntent())
+        startFirstAvailable(candidates)
+    }
+
+    private fun openUsageAccess() {
+        startFirstAvailable(
+            listOf(
+                Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
+                appDetailsIntent()
+            )
+        )
+    }
+
+    private fun appDetailsIntent(): Intent =
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+
+    private fun startFirstAvailable(intents: List<Intent>) {
+        for (intent in intents) {
+            try {
+                startActivity(intent)
+                return
+            } catch (e: Exception) {
+                Log.w("AuditClient", "cannot open $intent", e)
+            }
+        }
+        Toast.makeText(this, "Не удалось открыть настройки — откройте вручную", Toast.LENGTH_LONG)
+            .show()
     }
 }

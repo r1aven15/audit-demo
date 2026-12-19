@@ -7,26 +7,26 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
-import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import kotlin.concurrent.thread
 
 /**
  * Крошечный HTTP-сервер на голых сокетах: отдаёт страницу пульта и JSON-отчёт,
- * принимает команды. Никаких Android-зависимостей, поэтому тестируется на JVM.
+ * выполняет команды сразу и сообщает результат. Без Android-зависимостей,
+ * поэтому полностью тестируется на JVM.
  */
 class LocalServer(
     private val requestedPort: Int,
     private val token: String,
     private val pageHtml: String,
     private val reportJson: () -> String,
+    private val onCommand: (String) -> String?,
     private val logger: (String) -> Unit = {}
 ) : Closeable {
 
     private val serverSocket = ServerSocket()
     private val pool = Executors.newFixedThreadPool(4)
-    private val commands = ConcurrentLinkedQueue<String>()
 
     @Volatile
     private var running = false
@@ -39,15 +39,6 @@ class LocalServer(
         running = true
         thread(name = "audit-http", isDaemon = true) { acceptLoop() }
         logger("listening on 0.0.0.0:$port")
-    }
-
-    fun drainCommands(): List<String> {
-        val drained = ArrayList<String>()
-        while (true) {
-            val command = commands.poll() ?: break
-            drained.add(command)
-        }
-        return drained
     }
 
     override fun close() {
@@ -109,7 +100,7 @@ class LocalServer(
                 path == "/health" ->
                     respond(
                         socket, 200, "application/json; charset=utf-8",
-                        """{"ok":true,"port":$port,"pending":${commands.size}}"""
+                        """{"ok":true,"port":$port}"""
                     )
 
                 path == "/report" && !authorized(providedToken) ->
@@ -143,12 +134,18 @@ class LocalServer(
             )
             return
         }
-        commands.add(command)
-        logger("queued command: $command")
-        respond(
-            socket, 200, "application/json; charset=utf-8",
-            """{"ok":true,"queued":"$command","pending":${commands.size}}"""
-        )
+
+        val error = runCatching { onCommand(command) }
+            .getOrElse { "внутренняя ошибка: ${it.message}" }
+        logger("command $command -> ${error ?: "ok"}")
+
+        val payload = buildString {
+            append("{\"ok\":true,\"command\":\"").append(command).append("\",")
+            append("\"executed\":").append(error == null)
+            if (error != null) append(",\"error\":\"").append(escape(error)).append('"')
+            append('}')
+        }
+        respond(socket, 200, "application/json; charset=utf-8", payload)
     }
 
     private fun authorized(provided: String?): Boolean = provided == token
@@ -157,6 +154,12 @@ class LocalServer(
         val match = Regex("\"command\"\\s*:\\s*\"([^\"]+)\"").find(body) ?: return null
         return match.groupValues[1]
     }
+
+    private fun escape(value: String): String = value
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("\n", " ")
+        .replace("\r", " ")
 
     private fun parseQuery(raw: String): Map<String, String> {
         if (raw.isEmpty()) return emptyMap()
