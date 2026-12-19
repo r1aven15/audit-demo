@@ -15,7 +15,16 @@ audit-client --HTTP POST /sync----> audit-server <----HTTP GET /report, POST /co
 
 ## Быстрый старт: три шага, без Android Studio
 
-Готовые debug-APK уже собраны и лежат в `dist/`:
+Готовые debug-APK (собраны GitHub Actions) лежат на странице релиза:
+
+- https://github.com/r1aven15/audit-demo/releases/latest
+
+Прямые ссылки:
+
+- `audit-client-debug.apk` — https://github.com/r1aven15/audit-demo/releases/download/v1.0.0/audit-client-debug.apk
+- `audit-remote-debug.apk` — https://github.com/r1aven15/audit-demo/releases/download/v1.0.0/audit-remote-debug.apk
+
+Те же файлы есть локально в `dist/`:
 
 - `dist/audit-client-debug.apk` — на телефон A (проверяемый);
 - `dist/audit-remote-debug.apk` — на телефон B (пульт, необязателен).
