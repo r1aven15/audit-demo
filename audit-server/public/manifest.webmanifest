@@ -1,0 +1,19 @@
+{
+  "name": "Пульт аудита",
+  "short_name": "Аудит",
+  "description": "Просмотр отчёта audit-client с другого телефона",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#12151b",
+  "theme_color": "#12151b",
+  "lang": "ru",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

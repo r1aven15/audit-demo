@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Аудит клиент</string>
+    <string name="notif_listener_label">Аудит: доступ к уведомлениям</string>
+    <string name="title">Аудит безопасности</string>
+    <string name="subtitle">Клиент запускается на проверяемом телефоне A и раз в 30 секунд отправляет отчёт на сервер. Приложение не скрывает своё присутствие: в шторке всегда висит уведомление «Аудит безопасности активен».</string>
+    <string name="btn_notifications">1. Разрешить уведомления</string>
+    <string name="btn_notif_access">2. Открыть доступ к уведомлениям</string>
+    <string name="btn_usage_access">3. Открыть статистику использования</string>
+    <string name="btn_start">Запустить аудит</string>
+    <string name="btn_stop">Остановить аудит</string>
+    <string name="btn_save">Сохранить адрес и токен</string>
+    <string name="hint_url">Адрес сервера: http://IP-ПК:8080</string>
+    <string name="hint_token">Токен (x-token)</string>
+    <string name="hint">Доступ к уведомлениям и статистику использования нужно выдать вручную в системных настройках: приложение откроет нужный экран, дальше включите «Аудит клиент» в списке.</string>
+</resources>

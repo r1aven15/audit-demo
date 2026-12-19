@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Аудит пульт</string>
+    <string name="title">Пульт аудита</string>
+    <string name="hint_url">Адрес сервера, например http://192.168.1.100:8080</string>
+    <string name="hint_token">Токен (x-token)</string>
+    <string name="btn_connect">Подключиться</string>
+    <string name="btn_refresh">Обновить</string>
+    <string name="btn_vibrate">Вибрация</string>
+    <string name="btn_ping">Ping</string>
+    <string name="report_placeholder">Отчёт не загружен</string>
+</resources>

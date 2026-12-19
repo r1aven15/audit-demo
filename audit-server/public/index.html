@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#12151b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Аудит">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<title>Аудит безопасности — веб-пульт</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px; background: #12151b; color: #e6e9ef;
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  h1 { font-size: 19px; margin: 0 0 4px; }
+  .sub { color: #8b94a7; font-size: 13px; margin-bottom: 16px; }
+  .card { background: #1a1f28; border: 1px solid #262d3a; border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+  label { display: block; font-size: 12px; color: #8b94a7; margin-bottom: 4px; }
+  input {
+    width: 100%; padding: 9px 10px; border-radius: 8px; border: 1px solid #333c4d;
+    background: #0e1116; color: #e6e9ef; font-size: 14px;
+  }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  button {
+    flex: 1 1 auto; min-width: 120px; padding: 10px 14px; border-radius: 8px; cursor: pointer;
+    border: 1px solid #333c4d; background: #232b38; color: #e6e9ef; font-size: 14px;
+  }
+  button:hover { background: #2c3646; }
+  button.primary { background: #2f6fed; border-color: #2f6fed; }
+  button.primary:hover { background: #3d7bf5; }
+  #status { font-size: 13px; color: #8b94a7; min-height: 18px; }
+  #status.err { color: #ff8080; }
+  #status.ok { color: #62d38a; }
+  pre {
+    margin: 0; padding: 12px; background: #0e1116; border: 1px solid #262d3a; border-radius: 8px;
+    font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: pre-wrap; word-break: break-word; max-height: 70vh; overflow: auto;
+  }
+  .meta { font-size: 12px; color: #8b94a7; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+  <h1>Аудит безопасности — веб-пульт</h1>
+  <div class="sub">Резервный пульт на случай, если Android-приложение audit-remote не собрано.</div>
+
+  <div class="card">
+    <label for="token">Токен (x-token)</label>
+    <input id="token" type="text" value="test-token-123" autocomplete="off" spellcheck="false">
+    <div class="row">
+      <button class="primary" id="btn-connect">Подключиться</button>
+      <button id="btn-refresh">Обновить</button>
+      <button id="btn-vibrate">Вибрация</button>
+      <button id="btn-ping">Ping</button>
+    </div>
+    <div id="status" style="margin-top:10px"></div>
+  </div>
+
+  <div class="card">
+    <div class="meta" id="meta">Отчёт не загружен</div>
+    <pre id="report">Клиент ещё не выходил на связь</pre>
+  </div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $('status');
+  var reportEl = $('report');
+  var metaEl = $('meta');
+  var connected = false;
+  var timer = null;
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.className = kind || '';
+  }
+
+  function token() { return $('token').value.trim(); }
+
+  function api(path, options) {
+    var opts = options || {};
+    opts.headers = Object.assign({ 'x-token': token() }, opts.headers || {});
+    return fetch(path, opts).then(function (res) {
+      return res.text().then(function (text) {
+        if (!res.ok) throw new Error('HTTP ' + res.status + ': ' + text.slice(0, 200));
+        return text ? JSON.parse(text) : {};
+      });
+    });
+  }
+
+  function fmtTime(ts) {
+    if (!ts) return '—';
+    var d = new Date(ts);
+    return d.toLocaleDateString() + ' ' + d.toLocaleTimeString();
+  }
+
+  function list(value) {
+    if (!value) return '—';
+    if (Array.isArray(value)) return value.length ? value.join(', ') : '—';
+    return String(value);
+  }
+
+  function render(report, lastSeen) {
+    if (!report) {
+      reportEl.textContent = 'Клиент ещё не выходил на связь';
+      metaEl.textContent = 'Отчёт не загружен';
+      return;
+    }
+    metaEl.textContent = 'Последний контакт: ' + fmtTime(lastSeen);
+    var lines = [];
+    lines.push('Устройство: ' + (report.device || '—'));
+    lines.push('Android: ' + (report.android || '—'));
+    lines.push('Батарея: ' + (report.battery != null ? report.battery + '%' : '—'));
+    lines.push('Отчёт собран: ' + fmtTime(report.ts));
+    lines.push('');
+
+    var apps = report.apps || [];
+    lines.push('Приложений с опасными разрешениями: ' + apps.length);
+    apps.forEach(function (app) {
+      lines.push('  • ' + (app.name || '?') + ' (' + (app.pkg || '?') + ')');
+      lines.push('    ' + list(app.perms));
+    });
+    lines.push('');
+
+    var admins = report.admins || [];
+    lines.push('Администраторы устройства: ' + (admins.length ? '' : 'нет'));
+    admins.forEach(function (a) { lines.push('  • ' + a); });
+    lines.push('');
+
+    lines.push('Доступ к уведомлениям: ' + (report.notifAccess ? 'ДА' : 'нет'));
+    lines.push('Службы доступности: ' + (report.accessibility || 'нет'));
+    lines.push('Статистика использования: ' + (report.usageAccess ? 'ДА' : 'нет'));
+    lines.push('');
+
+    var notifs = report.notifications || [];
+    lines.push('Последние уведомления (' + notifs.length + '):');
+    if (!notifs.length) lines.push('  —');
+    notifs.forEach(function (n) { lines.push('  • ' + n); });
+
+    reportEl.textContent = lines.join('\n');
+  }
+
+  function loadReport() {
+    setStatus('Загрузка…');
+    return api('/report').then(function (data) {
+      render(data.report, data.lastSeen);
+      setStatus('Отчёт обновлён', 'ok');
+      connected = true;
+    }).catch(function (e) {
+      setStatus('Ошибка: ' + e.message, 'err');
+      throw e;
+    });
+  }
+
+  function sendCommand(command) {
+    setStatus('Отправка команды «' + command + '»…');
+    api('/command', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ command: command })
+    }).then(function (data) {
+      setStatus('Команда «' + command + '» в очереди (ожидает: ' + data.pending + ')', 'ok');
+    }).catch(function (e) {
+      setStatus('Ошибка: ' + e.message, 'err');
+    });
+  }
+
+  $('btn-connect').addEventListener('click', function () {
+    try { localStorage.setItem('audit-token', token()); } catch (e) {}
+    loadReport().then(startTimer).catch(function () {});
+  });
+  $('btn-refresh').addEventListener('click', function () { loadReport().catch(function () {}); });
+  $('btn-vibrate').addEventListener('click', function () { sendCommand('vibrate'); });
+  $('btn-ping').addEventListener('click', function () { sendCommand('ping'); });
+
+  function startTimer() {
+    if (timer) return;
+    timer = setInterval(function () {
+      if (connected) loadReport().catch(function () {});
+    }, 15000);
+  }
+
+  try {
+    var saved = localStorage.getItem('audit-token');
+    if (saved) $('token').value = saved;
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>
