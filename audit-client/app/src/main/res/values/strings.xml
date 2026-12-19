@@ -3,14 +3,20 @@
     <string name="app_name">Аудит клиент</string>
     <string name="notif_listener_label">Аудит: доступ к уведомлениям</string>
     <string name="title">Аудит безопасности</string>
-    <string name="subtitle">Клиент запускается на проверяемом телефоне A и раз в 30 секунд отправляет отчёт на сервер. Приложение не скрывает своё присутствие: в шторке всегда висит уведомление «Аудит безопасности активен».</string>
+    <string name="subtitle">Одно приложение на проверяемом телефоне. Второй телефон открывает адрес ниже по Wi-Fi и видит отчёт. ПК и сервер не нужны.</string>
+    <string name="server_stopped">Сервер выключен. Нажмите «Запустить аудит».</string>
+    <string name="qr_description">QR-код со ссылкой на пульт</string>
+    <string name="btn_check">Проверить сервер</string>
+    <string name="permissions_title">Разрешения</string>
     <string name="btn_notifications">1. Разрешить уведомления</string>
-    <string name="btn_notif_access">2. Открыть доступ к уведомлениям</string>
-    <string name="btn_usage_access">3. Открыть статистику использования</string>
+    <string name="btn_notif_access">2. Доступ к уведомлениям</string>
+    <string name="btn_usage_access">3. Статистика использования</string>
     <string name="btn_start">Запустить аудит</string>
     <string name="btn_stop">Остановить аудит</string>
-    <string name="btn_save">Сохранить адрес и токен</string>
-    <string name="hint_url">Адрес сервера: http://IP-ПК:8080</string>
-    <string name="hint_token">Токен (x-token)</string>
-    <string name="hint">Доступ к уведомлениям и статистику использования нужно выдать вручную в системных настройках: приложение откроет нужный экран, дальше включите «Аудит клиент» в списке.</string>
+    <string name="advanced_title">Дополнительно</string>
+    <string name="advanced_hint">Необязательно. Внешний сервер (audit-server на ПК) — оставьте поле пустым, чтобы работать без ПК.</string>
+    <string name="hint_url">http://IP-ПК:8080 (можно не заполнять)</string>
+    <string name="hint_token">Токен</string>
+    <string name="btn_save">Сохранить</string>
+    <string name="hint">Если Wi-Fi роутера нет, включите на этом телефоне точку доступа, подключите второй телефон к ней и откройте тот же адрес. Уведомление «Аудит безопасности активен» видно всё время, пока идёт сбор.</string>
 </resources>

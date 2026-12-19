@@ -17,7 +17,20 @@ object Config {
     private const val KEY_URL = "server_url"
     private const val KEY_TOKEN = "token"
 
-    fun prefs(context: Context): SharedPreferences = try {
+    @Volatile
+    private var cached: SharedPreferences? = null
+
+    fun prefs(context: Context): SharedPreferences {
+        cached?.let { return it }
+        synchronized(this) {
+            cached?.let { return it }
+            val created = open(context.applicationContext)
+            cached = created
+            return created
+        }
+    }
+
+    private fun open(context: Context): SharedPreferences = try {
         val masterKey = MasterKey.Builder(context)
             .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
             .build()

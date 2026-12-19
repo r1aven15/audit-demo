@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -32,32 +33,38 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /**
- * Foreground-сервис: раз в 30 секунд собирает отчёт и отправляет его на сервер.
- * Постоянное уведомление «Аудит безопасности активен» видно пользователю всё время.
+ * Foreground-сервис: поднимает встроенный HTTP-сервер (второй телефон открывает
+ * страницу пульта по Wi-Fi) и, если задан внешний сервер, раз в 30 секунд шлёт ему отчёт.
+ * Постоянное уведомление «Аудит безопасности активен» видно всё время.
  */
 class SyncService : Service() {
 
     companion object {
         private const val TAG = "AuditClient"
 
-        // Поменяйте на IP вашего ПК в локальной сети.
-        const val SERVER_URL = "http://192.168.1.100:8080"
+        // Необязательный внешний сервер (Node.js из audit-server).
+        // Пустая строка = приложение работает само, без ПК.
+        const val SERVER_URL = ""
         const val TOKEN = "test-token-123"
 
         private const val CHANNEL_ID = "audit_status"
         private const val NOTIFICATION_ID = 1001
         private const val SYNC_INTERVAL_MS = 30_000L
         private const val ACTION_STOP = "com.example.auditclient.action.STOP"
-
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
         @Volatile
         var isRunning: Boolean = false
             private set
+
+        @Volatile
+        var localPort: Int = 0
+            private set
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var worker: Job? = null
+    private var localServer: LocalServer? = null
     private val http = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -76,26 +83,93 @@ class SyncService : Service() {
 
         startInForeground()
         isRunning = true
+        startLocalServer()
 
         if (worker?.isActive != true) {
-            worker = scope.launch {
-                while (isActive) {
-                    runCatching { syncOnce() }
-                        .onFailure { Log.e(TAG, "sync failed", it) }
-                    delay(SYNC_INTERVAL_MS)
-                }
-            }
+            worker = scope.launch { runLoop() }
         }
         return START_STICKY
     }
 
     override fun onDestroy() {
         isRunning = false
+        localPort = 0
+        runCatching { localServer?.close() }
+        localServer = null
         scope.cancel()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private suspend fun runLoop() {
+        var lastSync = 0L
+        while (currentCoroutineContext().isActive) {
+            localServer?.drainCommands()?.forEach { handleCommand(it) }
+
+            val external = Config.serverUrl(this)
+            val now = System.currentTimeMillis()
+            if (external.isNotBlank() && now - lastSync >= SYNC_INTERVAL_MS) {
+                lastSync = now
+                runCatching { syncOnce(external) }
+                    .onFailure { Log.e(TAG, "sync failed", it) }
+            }
+            delay(1000)
+        }
+    }
+
+    private fun startLocalServer() {
+        if (localServer != null) return
+
+        val page = runCatching {
+            assets.open("remote.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrElse {
+            Log.e(TAG, "remote.html missing in assets", it)
+            "<!DOCTYPE html><meta charset=\"utf-8\"><h1>remote.html отсутствует в APK</h1>"
+        }
+
+        for (candidate in 8080..8089) {
+            val server = LocalServer(
+                requestedPort = candidate,
+                token = Config.token(this),
+                pageHtml = page,
+                reportJson = { Collector.collect(this).toString() },
+                logger = { Log.i(TAG, "http: $it") }
+            )
+            try {
+                server.start()
+                localServer = server
+                localPort = server.port
+                Log.i(TAG, "local server started on port $localPort")
+                return
+            } catch (e: Exception) {
+                Log.w(TAG, "port $candidate unavailable: ${e.message}")
+                runCatching { server.close() }
+            }
+        }
+        Log.e(TAG, "no free port in 8080..8089")
+    }
+
+    private fun syncOnce(serverUrl: String) {
+        val report = Collector.collect(this)
+        val request = Request.Builder()
+            .url("${serverUrl.trimEnd('/')}/sync")
+            .header("x-token", Config.token(this))
+            .post(report.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+
+        http.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                Log.e(TAG, "sync HTTP ${response.code}: ${body.take(200)}")
+                return
+            }
+            val commands = JSONObject(body).optJSONArray("commands") ?: JSONArray()
+            for (index in 0 until commands.length()) {
+                handleCommand(commands.optString(index))
+            }
+        }
+    }
 
     private fun startInForeground() {
         ServiceCompat.startForeground(
@@ -120,7 +194,6 @@ class SyncService : Service() {
     }
 
     private fun buildNotification(): Notification {
-        val serverUrl = Config.serverUrl(this)
         val openApp = PendingIntent.getActivity(
             this,
             0,
@@ -137,35 +210,13 @@ class SyncService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("Аудит безопасности активен")
-            .setContentText("Отправка отчёта на $serverUrl каждые 30 секунд")
+            .setContentText("Адрес для второго телефона — в приложении")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openApp)
             .addAction(0, "Остановить", stop)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
-    }
-
-    private fun syncOnce() {
-        val serverUrl = Config.serverUrl(this)
-        val report = Collector.collect(this)
-        val request = Request.Builder()
-            .url("$serverUrl/sync")
-            .header("x-token", Config.token(this))
-            .post(report.toString().toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-
-        http.newCall(request).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                Log.e(TAG, "sync HTTP ${response.code}: ${body.take(200)}")
-                return
-            }
-            val commands = JSONObject(body).optJSONArray("commands") ?: JSONArray()
-            for (index in 0 until commands.length()) {
-                handleCommand(commands.optString(index))
-            }
-        }
     }
 
     private fun handleCommand(command: String) {

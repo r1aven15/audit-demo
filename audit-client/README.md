@@ -1,89 +1,67 @@
 # audit-client (телефон A)
 
-Android-приложение на Kotlin: foreground-сервис раз в 30 секунд собирает отчёт
-о состоянии устройства и отправляет его на `audit-server`.
+Одно приложение: foreground-сервис со встроенным HTTP-сервером. Второй телефон
+открывает страницу по Wi-Fi и видит отчёт. ПК и Node.js не нужны.
 
-Приложение не скрывает своего присутствия: в шторке постоянно висит уведомление
-«Аудит безопасности активен» с кнопкой «Остановить».
-
-## Технические параметры
-
-- minSdk 26, targetSdk 34, compileSdk 34, Java 17
-- AGP 8.2.2, Kotlin 1.9.22
-- Зависимости: `core-ktx`, `appcompat`, `okhttp`, `coroutines-android`,
-  `work-runtime-ktx`, `security-crypto`, `lifecycle-runtime-ktx`
-- JSON собирается вручную через `org.json`, без Gson/Moshi
-
-## Разрешения в манифесте
-
-| Разрешение | Зачем |
-|---|---|
-| `INTERNET`, `ACCESS_NETWORK_STATE` | отправка отчёта на сервер |
-| `QUERY_ALL_PACKAGES` | список установленных приложений на Android 11+ |
-| `PACKAGE_USAGE_STATS` (`tools:ignore`) | проверка, выдан ли доступ к статистике |
-| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC` | постоянный сервис (требуется для targetSdk 34) |
-| `POST_NOTIFICATIONS` | показ foreground-уведомления на Android 13+ |
-| `VIBRATE` | выполнение команды `vibrate` |
-| `CAMERA` | объявлено по ТЗ; камера приложением не открывается |
-| `RECEIVE_BOOT_COMPLETED` | перезапуск аудита после перезагрузки |
-
-## Куда смотреть в коде
+## Что внутри
 
 | Файл | Назначение |
 |---|---|
-| `SyncService.kt` | foreground-сервис, цикл 30 с, `POST /sync`, обработка `commands`, значения по умолчанию `SERVER_URL` и `TOKEN` |
-| `Config.kt` | адрес и токен из `EncryptedSharedPreferences` (переопределяют константы) |
+| `LocalServer.kt` | HTTP-сервер на голых сокетах: `/`, `/health`, `/report`, `/command`. Без Android API, покрыт JVM-тестами |
+| `NetworkUtils.kt` | IPv4-адреса телефона (Wi-Fi, точка доступа, USB-модем) |
+| `SyncService.kt` | foreground-сервис: поднимает сервер, выполняет команды, опционально синхронизирует отчёт с внешним сервером |
 | `Collector.kt` | сбор метрик в `JSONObject` |
-| `NotifListener.kt` | `NotificationListenerService`, хранит последние 50 уведомлений |
-| `MainActivity.kt` | разрешения, переходы в системные настройки, старт/стоп сервиса |
-| `BootReceiver.kt` | автозапуск после `BOOT_COMPLETED` |
+| `NotifListener.kt` | последние 50 уведомлений (включается пользователем вручную) |
+| `Config.kt` | токен и необязательный внешний сервер в `EncryptedSharedPreferences` |
+| `MainActivity.kt` | адрес, QR-код, «Проверить сервер», разрешения, старт/стоп |
+| `BootReceiver.kt` | автозапуск после перезагрузки |
+| `assets/remote.html` | страница пульта для второго телефона |
+
+## Как это работает
+
+1. «Запустить аудит» → `SyncService` в foreground, уведомление «Аудит безопасности активен».
+2. Сервис слушает `0.0.0.0:8080` (если занят — 8081…8089).
+3. На экране появляется `http://<IP-телефона>:8080/?t=<токен>` и QR-код.
+4. Второй телефон открывает ссылку → `GET /report` → JSON собирается на месте
+   (`Collector` + `NotifListener`), поэтому отчёт всегда свежий.
+5. «Вибрация» / «Ping» → `POST /command` → команда в очереди → сервис забирает её
+   в течение секунды и выполняет.
+
+## Разрешения
+
+| Разрешение | Зачем |
+|---|---|
+| `INTERNET` | приём HTTP-соединений и (опционально) отправка на внешний сервер |
+| `ACCESS_NETWORK_STATE` | определение адреса в сети |
+| `QUERY_ALL_PACKAGES` | список приложений на Android 11+ |
+| `PACKAGE_USAGE_STATS` | проверка, выдан ли доступ к статистике |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC` | постоянный сервис (targetSdk 34) |
+| `POST_NOTIFICATIONS` | уведомление о работе |
+| `VIBRATE` | команда `vibrate` |
+| `CAMERA` | объявлено по ТЗ, камера не открывается |
+| `RECEIVE_BOOT_COMPLETED` | автозапуск |
 
 ## Сборка
 
-Android Studio: открыть каталог `audit-client`, дождаться Sync,
-Build → Build APK(s).
+```bash
+../scripts/build-apk.sh audit-client
+```
 
-Командная строка:
+или Android Studio → открыть каталог `audit-client` → Build APK.
+
+## Тесты
 
 ```bash
-gradle wrapper --gradle-version 8.5   # один раз, если нет ./gradlew
-./gradlew assembleDebug
+./gradlew testDebugUnitTest
 ```
 
-APK: `app/build/outputs/apk/debug/app-debug.apk`.
-
-## Настройка
-
-1. Установить APK на телефон A.
-2. В приложении вписать `http://<IP-ПК>:8080` и токен, нажать
-   «Сохранить адрес и токен». Значения хранятся в `EncryptedSharedPreferences`,
-   по умолчанию берутся константы из `SyncService.kt` — пересборка не нужна.
-3. Выдать разрешения (см. корневой README): уведомления, доступ к уведомлениям,
-   статистика использования.
-4. Нажать «Запустить аудит». Новый адрес применяется к следующей отправке,
-   перезапуск сервиса не требуется.
-
-## Формат отчёта
-
-```json
-{
-  "device": "Google Pixel 6",
-  "android": "14",
-  "battery": 87,
-  "apps": [
-    {"name": "Demo", "pkg": "com.demo", "perms": ["CAMERA", "MIC"]}
-  ],
-  "admins": ["com.example/.AdminReceiver"],
-  "notifAccess": true,
-  "accessibility": "com.example/.AccService",
-  "usageAccess": false,
-  "notifications": ["com.demo: Заголовок — Текст"],
-  "ts": 1734600000000
-}
-```
+- `LocalServerTest` — 11 тестов HTTP-сервера на реальных сокетах (коды ответов,
+  токен, команды, отдача страницы из assets).
+- `SyncServiceTest` — Robolectric поднимает настоящий `SyncService`, открывает порт
+  и проверяет реальный JSON отчёта.
 
 ## Ограничения
 
-- HTTP без TLS, токен статический — только для доверенной локальной сети.
-- `dataSync`-сервис на Android 15 ограничен по времени работы ОС.
-- Уведомления хранятся только в памяти процесса и теряются при перезапуске службы.
+- HTTP без TLS, статический токен `test-token-123` — только доверенная локальная сеть.
+- `dataSync`-сервис на Android 15 живёт ~6 часов подряд.
+- Порт 8080 должен быть свободен; при занятости берётся следующий.
